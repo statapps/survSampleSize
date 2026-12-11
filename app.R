@@ -227,7 +227,7 @@ gs_power_at <- function(r, Dmax) {
 # --------------------------------------------------------------------- UI ----
 
 acc_labels <- c("(0, 6] m", "(6, 12] m", "(12, 18] m", "(18, 24] m", "(24 m, +)")
-acc_defaults <- c(5, 10, 15, 15, 15)
+acc_defaults <- c(1, 3, 6, 12, 15)
 
 ui <- fluidPage(
   titlePanel("Sample size: two-arm RCT, piecewise exponential survival (PH)"),
