@@ -158,17 +158,20 @@ gs_design <- function(t, alpha1, beta, sfu, gu, sfl, gl) {
 }
 
 # Main design solver
-#   ia: information fractions of the interim analyses (numeric(0) = no interim)
+#   HR:  expected hazard ratio (trt / ctl) under H1; drives the event projections
+#   HR0: hazard ratio under H0: 1 for superiority, the margin M for non-inferiority
+#   ia:  information fractions of the interim analyses (numeric(0) = no interim)
 design <- function(times_m, surv, HR, alpha, sides, power, ratio, rates,
                    dropout_annual, mode, minfu, acc_dur,
-                   ia = numeric(0), sfu = "OF", gu = -4, sfl = "none", gl = -2) {
+                   ia = numeric(0), sfu = "OF", gu = -4, sfl = "none", gl = -2, HR0 = 1) {
   hz <- pw_hazards(times_m, surv)
   eta <- if (dropout_annual > 0) -log(1 - dropout_annual) / 12 else 0
   F0 <- event_cdf(hz, 1, eta); F1 <- event_cdf(hz, HR, eta)
   p1 <- ratio / (1 + ratio)
-  Dfix <- schoenfeld_events(alpha, sides, power, HR, p1)
+  eff <- abs(log(HR) - log(HR0))            # effect size on the log-HR scale
+  Dfix <- schoenfeld_events(alpha, sides, power, HR / HR0, p1)
   gsd <- gs_design(c(ia, 1), alpha / sides, 1 - power, sfu, gu, sfl, gl)
-  D <- gsd$delta^2 / (p1 * (1 - p1) * log(HR)^2)
+  D <- gsd$delta^2 / (p1 * (1 - p1) * eff^2)
   Dceil <- ceiling(D)
   totE <- function(A, Tm) sum(expected_events(A, Tm, rates, F0, F1, p1))
 
@@ -192,12 +195,13 @@ design <- function(times_m, surv, HR, alpha, sides, power, ratio, rates,
   Dk <- gsd$t * Dceil
   Tk <- c(vapply(Dk[-K], function(d) uniroot(function(x) totE(A, x) - d, c(1e-6, Tm), tol = 1e-6)$root, numeric(1)), Tm)
   Nk <- sapply(Tk, function(x) n_enrolled(min(x, A), rates))
-  delta_c <- abs(log(HR)) * sqrt(Dceil * p1 * (1 - p1))     # drift at the rounded-up events
+  delta_c <- eff * sqrt(Dceil * p1 * (1 - p1))     # drift at the rounded-up events
   pr1 <- gs_probs(gsd$t, gsd$a, gsd$b, delta_c)
   pr0 <- gs_probs(gsd$t, gsd$a, gsd$b, 0)
   stop_p <- function(pr) c(pr$up[-K] + pr$lo[-K], 1 - sum(pr$up[-K] + pr$lo[-K]))
   se <- 1 / sqrt(Dk * p1 * (1 - p1))
-  hr_at <- function(z) if (HR < 1) exp(-z * se) else exp(z * se)
+  # observed HR at which Z equals z (Z > 0 points from HR0 towards the expected HR)
+  hr_at <- function(z) if (HR < HR0) HR0 * exp(-z * se) else HR0 * exp(z * se)
   bounds <- data.frame(
     k = seq_len(K), t = gsd$t, Dk = Dk, Tk = Tk, Nk = Nk,
     b = gsd$b, p_nom = pnorm(gsd$b, lower.tail = FALSE), hr_b = hr_at(gsd$b),
@@ -207,7 +211,7 @@ design <- function(times_m, surv, HR, alpha, sides, power, ratio, rates,
   bounds$hr_a <- ifelse(is.na(bounds$a), NA, hr_at(ifelse(is.na(bounds$a), 0, bounds$a)))
   bounds$fut_cum1[K] <- NA
 
-  list(hz = hz, HR = HR, eta = eta, p1 = p1, D = D, Dceil = Dceil, Dfix = Dfix, A = A, Tm = Tm,
+  list(hz = hz, HR = HR, HR0 = HR0, eff = eff, eta = eta, p1 = p1, D = D, Dceil = Dceil, Dfix = Dfix, A = A, Tm = Tm,
        N = N, N1 = N * p1, N0 = N * (1 - p1), ev = ev, F0 = F0, F1 = F1,
        rates = rates, alpha = alpha, sides = sides, power = power,
        mode = mode, minfu = minfu, totE = totE,
@@ -220,7 +224,7 @@ design <- function(times_m, surv, HR, alpha, sides, power, ratio, rates,
 
 # Power of the design's boundaries for a given number of final events
 gs_power_at <- function(r, Dmax) {
-  delta <- abs(log(r$HR)) * sqrt(Dmax * r$p1 * (1 - r$p1))
+  delta <- r$eff * sqrt(Dmax * r$p1 * (1 - r$p1))
   sum(gs_probs(r$gsd$t, r$gsd$a, r$gsd$b, delta)$up)
 }
 
@@ -254,6 +258,11 @@ ui <- fluidPage(
         column(6, radioButtons("sides", "Sided", c("Two-sided" = 2, "One-sided" = 1), inline = FALSE))
       ),
       sliderInput("power", "Power", min = 0.50, max = 0.99, value = 0.80, step = 0.01),
+      radioButtons("trial", "Trial type", c("Superiority" = "sup", "Non-inferiority" = "ni"), inline = TRUE),
+      conditionalPanel("input.trial == 'ni'",
+        numericInput("margin", "Non-inferiority margin M (HR, trt / ctl)", 1.3, min = 1.01, max = 5, step = 0.01),
+        helpText("H0: HR >= M vs H1: HR = expected HR. The test is one-sided at alpha / sides,",
+                 "so two-sided 0.05 equals one-sided 0.025.")),
       fluidRow(
         column(6, numericInput("HR", "Hazard ratio (trt / ctl)", 0.70, min = 0.05, max = 5, step = 0.01)),
         column(6, numericInput("ratio", "Allocation trt : ctl", 1, min = 0.1, max = 10, step = 0.1))
@@ -397,11 +406,23 @@ server <- function(input, output, session) {
              paste(sprintf("%s %g", acc_labels, signif(r, 3)), collapse = ";  "))
   })
 
+  observeEvent(input$trial, {
+    updateNumericInput(session, "HR",
+      label = if (input$trial == "ni") "Expected HR (trt / ctl)" else "Hazard ratio (trt / ctl)",
+      value = if (input$trial == "ni" && isTRUE(input$HR < 0.9)) 1 else
+              if (input$trial == "sup" && isTRUE(input$HR == 1)) 0.7 else input$HR)
+  }, ignoreInit = TRUE)
+
   res <- reactive({
     si <- surv_input()
     ia <- ia_input()
     rates <- acc_rates()
-    validate(need(input$HR > 0 && input$HR != 1, "Hazard ratio must be > 0 and different from 1."),
+    ni <- identical(input$trial, "ni")
+    HR0 <- if (ni) input$margin else 1
+    validate(need(input$HR > 0, "Hazard ratio must be > 0."),
+             need(ni || input$HR != 1, "Hazard ratio must be different from 1."),
+             need(!ni || (!is.na(HR0) && HR0 > 1), "The non-inferiority margin M must be > 1."),
+             need(!ni || input$HR < HR0, "The expected HR must be below the non-inferiority margin M."),
              need(input$ratio > 0, "Allocation ratio must be > 0."),
              need(rates[5] > 0 || input$mode == "study",
                   "The (24 m, +) percentage must be > 0 when solving for accrual duration (accrual may need to run past 24 months)."))
@@ -409,7 +430,7 @@ server <- function(input, output, session) {
       design(si$t_m, si$s, input$HR, input$alpha, as.numeric(input$sides), input$power,
              input$ratio, rates, input$dropout, input$mode, input$minfu, input$accdur,
              ia = ia, sfu = input$sfu %||% "OF", gu = input$gu %||% -4,
-             sfl = input$sfl %||% "none", gl = input$gl %||% -2),
+             sfl = input$sfl %||% "none", gl = input$gl %||% -2, HR0 = HR0),
       error = function(e) e)
     validate(need(!inherits(out, "error"), if (inherits(out, "error")) conditionMessage(out) else ""))
     out$si <- si
@@ -420,8 +441,12 @@ server <- function(input, output, session) {
     si <- surv_input()
     model <- if (length(si$t) == 1) "Exponential (constant hazard)" else
       sprintf("Piecewise exponential with %d hazard pieces", length(si$t))
+    hyp <- if (identical(input$trial, "ni"))
+      sprintf("Non-inferiority: H0: HR ≥ %g vs H1: HR = %g.", input$margin, input$HR) else
+      sprintf("Superiority: H0: HR = 1 vs H1: HR = %g.", input$HR)
     div(class = "alert alert-info", strong("Control-arm model: "), model,
-        "; treatment hazard = HR × control hazard (proportional hazards).")
+        "; treatment hazard = HR × control hazard (proportional hazards).", br(),
+        strong("Hypotheses: "), hyp)
   })
 
   output$summary <- renderTable({
