@@ -227,16 +227,18 @@ gs_power_at <- function(r, Dmax) {
 # --------------------------------------------------------------------- UI ----
 
 acc_labels <- c("(0, 6] m", "(6, 12] m", "(12, 18] m", "(18, 24] m", "(24 m, +)")
-acc_defaults <- c(1, 3, 6, 12, 15)
+# Accrual = maximum rate x percentage of sites active in each interval
+rmax_default <- 20                          # patients/month with all sites active
+pct_defaults <- c(10, 20, 40, 80, 100)      # % of sites active
 # log10 slider value -> patients/month, rounded the same way the slider displays it
 log_rate <- function(x) { v <- 10^x; if (v >= 10) round(v) else round(v, 1) }
 
 ui <- fluidPage(
   titlePanel("Sample size: two-arm RCT, piecewise exponential survival (PH)"),
-  # Show the log-scale sliders' values and tick labels in patients/month
+  # Show the log-scale slider's value and tick labels in patients/month
   tags$script(HTML("
     $(document).on('shiny:connected', function() {
-      ['r4', 'r5'].forEach(function(id) {
+      ['rmax'].forEach(function(id) {
         var s = $('#' + id).data('ionRangeSlider');
         if (s) s.update({grid_num: 6, prettify: function(x) {
           var v = Math.pow(10, x);
@@ -266,20 +268,22 @@ ui <- fluidPage(
       ),
       uiOutput("surv_rows"),
       hr(),
-      h4("Accrual rate (patients / month)"),
-      lapply(1:3, function(k)
-        sliderInput(paste0("r", k), acc_labels[k], min = 0, max = 100, value = acc_defaults[k], step = 0.5)),
-      # 18-24 m and 24 m+ on a log scale, 1 to 1000 patients/month: the slider value is log10(rate)
-      lapply(4:5, function(k)
-        sliderInput(paste0("r", k), paste(acc_labels[k], "(log scale)"), min = 0, max = 3,
-                    value = round(log10(acc_defaults[k]), 3), step = 0.001)),
+      h4("Accrual"),
+      # log scale, 1 to 1000 patients/month: the slider value is log10(rate)
+      sliderInput("rmax", "Maximum accrual rate, all sites active (patients / month, log scale)",
+                  min = 0, max = 3, value = round(log10(rmax_default), 3), step = 0.001),
+      helpText("Percentage of sites active in each interval; accrual rate = maximum rate × percentage."),
+      lapply(1:5, function(k)
+        sliderInput(paste0("pct", k), acc_labels[k], min = 0, max = 100, value = pct_defaults[k],
+                    step = 5, post = "%")),
+      uiOutput("acc_rates_txt"),
       hr(),
       h4("Design"),
       radioButtons("mode", NULL,
                    c("Solve accrual duration (given min. follow-up)" = "accrual",
                      "Solve study duration (given accrual duration)" = "study")),
       conditionalPanel("input.mode == 'accrual'",
-        numericInput("minfu", "Minimum follow-up after last patient (months)", 12, min = 0, step = 1)),
+        numericInput("minfu", "Minimum follow-up after last patient (months)", 24, min = 0, step = 1)),
       conditionalPanel("input.mode == 'study'",
         numericInput("accdur", "Accrual duration (months)", 24, min = 0.5, step = 1)),
       sliderInput("dropout", "Annual dropout probability (both arms)", min = 0, max = 0.5, value = 0, step = 0.01),
@@ -376,15 +380,24 @@ server <- function(input, output, session) {
     f
   })
 
+  acc_rates <- reactive({
+    log_rate(input$rmax) * sapply(1:5, function(k) input[[paste0("pct", k)]]) / 100
+  })
+
+  output$acc_rates_txt <- renderUI({
+    r <- acc_rates()
+    helpText(strong("Accrual rates (patients / month): "),
+             paste(sprintf("%s %g", acc_labels, signif(r, 3)), collapse = ";  "))
+  })
+
   res <- reactive({
     si <- surv_input()
     ia <- ia_input()
-    rates <- c(sapply(1:3, function(k) input[[paste0("r", k)]]),
-               sapply(4:5, function(k) log_rate(input[[paste0("r", k)]])))
+    rates <- acc_rates()
     validate(need(input$HR > 0 && input$HR != 1, "Hazard ratio must be > 0 and different from 1."),
              need(input$ratio > 0, "Allocation ratio must be > 0."),
              need(rates[5] > 0 || input$mode == "study",
-                  "The (24 m, +) rate must be > 0 when solving for accrual duration (accrual may need to run past 24 months)."))
+                  "The (24 m, +) percentage must be > 0 when solving for accrual duration (accrual may need to run past 24 months)."))
     out <- tryCatch(
       design(si$t_m, si$s, input$HR, input$alpha, as.numeric(input$sides), input$power,
              input$ratio, rates, input$dropout, input$mode, input$minfu, input$accdur,
