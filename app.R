@@ -285,23 +285,24 @@ ui <- fluidPage(
       )
     ),
     mainPanel(width = 8,
-      uiOutput("msg"),
-      fluidRow(
-        column(6, h4("Design summary"), tableOutput("summary")),
-        column(6, h4("Control-arm piecewise hazards"), tableOutput("hazards"))
-      ),
-      tabsetPanel(id = "tabs",
+      tabsetPanel(id = "tabs", selected = "Enrollment & events",
         tabPanel("Boundaries",
+                 plotOutput("p_bounds", height = 380),
                  tableOutput("bounds"),
                  helpText("Z > 0 favours treatment. Two-sided alpha is split as alpha/2 on each side; the efficacy",
                           "boundary shown is for benefit. Futility is non-binding: the efficacy boundaries keep",
                           "type I error at alpha even if a futility boundary is ignored. Calendar times and",
-                          "enrollment assume the design hazards (H1)."),
-                 plotOutput("p_bounds", height = 380)),
+                          "enrollment assume the design hazards (H1).")),
         tabPanel("Survival curves", plotOutput("p_surv", height = 420)),
         tabPanel("Enrollment & events", plotOutput("p_enroll", height = 420)),
         tabPanel("Power vs N", plotOutput("p_power", height = 420)),
         tabPanel("Accrual rates", plotOutput("p_rates", height = 420))
+      ),
+      br(),
+      uiOutput("msg"),
+      fluidRow(
+        column(6, h4("Design summary"), tableOutput("summary")),
+        column(6, h4("Control-arm piecewise hazards"), tableOutput("hazards"))
       )
     )
   )
