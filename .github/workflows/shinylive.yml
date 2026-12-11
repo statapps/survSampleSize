@@ -1,0 +1,54 @@
+# Backup deployment: export the Shiny app with shinylive (runs in the browser
+# via webR, no server) and publish it to GitHub Pages on every push to main.
+name: Deploy Shinylive to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: |
+            any::shinylive
+
+      - name: Export app with shinylive
+        shell: Rscript {0}
+        run: |
+          # Export only the app, not the repo's README, manifest or images
+          dir.create("shinylive-src")
+          file.copy("app.R", "shinylive-src/app.R")
+          shinylive::export("shinylive-src", "_site")
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

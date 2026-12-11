@@ -2,6 +2,8 @@
 
 **Live app:** https://bingshu-power-surv.share.connect.posit.cloud
 
+**Backup (Shinylive, runs in your browser):** https://statapps.github.io/survSampleSize/
+
 <img src="qr/app-qr.png" alt="QR code linking to the live app" width="180">
 
 A Shiny app that computes the sample size and power of a two-arm randomized trial with a time-to-event endpoint.
