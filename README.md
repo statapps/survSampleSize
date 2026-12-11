@@ -1,5 +1,9 @@
 # Sample size for a two-arm RCT with piecewise exponential survival
 
+**Live app:** https://bingshu-power-surv.share.connect.posit.cloud
+
+<img src="qr/app-qr.png" alt="QR code linking to the live app" width="180">
+
 A Shiny app that computes the sample size and power of a two-arm randomized trial with a time-to-event endpoint.
 
 - **Control-arm survival** comes from landmark rates such as S(3) and S(5). One landmark gives an exponential model; two or more give a piecewise exponential model.
