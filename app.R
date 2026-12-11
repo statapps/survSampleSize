@@ -324,7 +324,14 @@ ui <- fluidPage(
       fluidRow(
         column(6, h4("Design summary"), tableOutput("summary")),
         column(6, h4("Control-arm piecewise hazards"), tableOutput("hazards"))
-      )
+      ),
+      hr(),
+      p(style = "color: #555; font-size: 0.9em;",
+        HTML(paste0(
+          "This App is developed by ",
+          "<a href='https://phs.queensu.ca/faculty-research/bingshu-chen' target='_blank'>Bingshu E. Chen</a>, ",
+          "<a href='https://www.ctg.queensu.ca' target='_blank'>Canadian Cancer Trials Group</a>, ",
+          "Queen's University, Kingston, Ontario, Canada.")))
     )
   )
 )
