@@ -268,7 +268,7 @@ ui <- fluidPage(
       sliderInput("dropout", "Annual dropout probability (both arms)", min = 0, max = 0.5, value = 0, step = 0.01),
       hr(),
       h4("Interim analyses"),
-      numericInput("nia", "Number of interim analyses", 0, min = 0, max = 5, step = 1),
+      numericInput("nia", "Number of interim analyses", 2, min = 0, max = 5, step = 1),
       conditionalPanel("input.nia > 0",
         helpText("Timing as a fraction of the total (final) number of events, e.g. 0.33 and 0.67."),
         uiOutput("ia_rows"),
